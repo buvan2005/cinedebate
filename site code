@@ -1,0 +1,671 @@
+import { useState, useEffect, useRef } from "react";
+
+// ─── INITIAL DATA ────────────────────────────────────────────────────────────
+const ADMIN = { username: "admin", password: "admin123", role: "admin", id: "admin-1", avatar: "A", joined: "2024-01-01" };
+
+const SEED_REVIEWS = [
+  {
+    id: "r1", category: "movie", title: "Dune: Part Two", rating: 9.2,
+    image: "https://images.unsplash.com/photo-1518998053901-5348d3961a04?w=400&q=80",
+    author: "admin", authorId: "admin-1", date: "2024-03-15",
+    body: "A breathtaking cinematic achievement. Villeneuve delivers a visually stunning and emotionally resonant sequel that surpasses its predecessor in every way. The performances are stellar, and the world-building is immaculate.",
+    tags: ["Sci-Fi", "Epic", "2024"], views: 1420, approved: true,
+    comments: [
+      { id: "c1", userId: "admin-1", username: "admin", text: "Absolutely jaw-dropping visuals!", date: "2024-03-16", reactions: { "👍": ["u1"], "❤️": [], "😮": ["u2"], "🔥": ["u1", "u2"] } },
+    ]
+  },
+  {
+    id: "r2", category: "gadget", title: "Apple Vision Pro", rating: 8.5,
+    image: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=400&q=80",
+    author: "admin", authorId: "admin-1", date: "2024-02-10",
+    body: "The future of spatial computing is here, albeit at a steep price. The display quality is unmatched — floating windows feel genuinely magical. However, the weight and battery life need improvement before this becomes truly mainstream.",
+    tags: ["AR/VR", "Apple", "Wearable"], views: 3840, approved: true,
+    comments: [
+      { id: "c2", userId: "admin-1", username: "admin", text: "Amazing piece of tech, but $3499 is wild.", date: "2024-02-11", reactions: { "👍": ["u1", "u2"], "❤️": [], "😮": [], "🔥": [] } },
+    ]
+  },
+  {
+    id: "r3", category: "movie", title: "Oppenheimer", rating: 9.5,
+    image: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&q=80",
+    author: "admin", authorId: "admin-1", date: "2023-07-22",
+    body: "Nolan's magnum opus. A three-hour exploration of genius, guilt, and consequence that never loses momentum. Cillian Murphy delivers the performance of his career. IMAX presentation is mandatory.",
+    tags: ["Drama", "History", "Oscar Winner"], views: 5210, approved: true,
+    comments: []
+  },
+  {
+    id: "r4", category: "gadget", title: "Sony WH-1000XM5", rating: 9.0,
+    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80",
+    author: "admin", authorId: "admin-1", date: "2024-01-08",
+    body: "The gold standard for noise-cancelling headphones. Sony has refined every aspect — ANC is near-perfect, sound signature is warm and detailed, and the 30-hour battery life is class-leading. Comfort over long sessions is exceptional.",
+    tags: ["Audio", "Sony", "Wireless"], views: 2100, approved: true,
+    comments: []
+  },
+];
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 10);
+const now = () => new Date().toISOString().split("T")[0];
+const AVG_COLOR = (r) => r >= 8 ? "#22c55e" : r >= 6 ? "#f59e0b" : "#ef4444";
+const REACTIONS = ["👍", "❤️", "😮", "🔥"];
+
+// ─── APP ─────────────────────────────────────────────────────────────────────
+export default function App() {
+  const [users, setUsers] = useState([
+    { id: "u1", username: "cinephile99", password: "pass123", role: "user", avatar: "C", joined: "2024-01-10" },
+    { id: "u2", username: "techreviewer", password: "pass123", role: "user", avatar: "T", joined: "2024-02-05" },
+  ]);
+  const [reviews, setReviews] = useState(SEED_REVIEWS);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [page, setPage] = useState("home"); // home | login | register | review | admin | write | profile
+  const [selectedReview, setSelectedReview] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [searchQ, setSearchQ] = useState("");
+  const [toast, setToast] = useState(null);
+  const [adminTab, setAdminTab] = useState("reviews");
+  const [writeForm, setWriteForm] = useState({ title: "", category: "movie", rating: "", body: "", tags: "", image: "" });
+  const [authForm, setAuthForm] = useState({ username: "", password: "", confirm: "" });
+  const [authError, setAuthError] = useState("");
+  const [pendingComment, setPendingComment] = useState("");
+  const [editReview, setEditReview] = useState(null);
+
+  const showToast = (msg, type = "success") => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const allUsers = [ADMIN, ...users];
+
+  // ─── AUTH ───────────────────────────────────────────────────────────────────
+  const login = () => {
+    const u = allUsers.find(u => u.username === authForm.username && u.password === authForm.password);
+    if (!u) { setAuthError("Invalid username or password."); return; }
+    setCurrentUser(u);
+    setAuthForm({ username: "", password: "", confirm: "" });
+    setAuthError("");
+    setPage("home");
+    showToast(`Welcome back, ${u.username}!`);
+  };
+
+  const register = () => {
+    if (authForm.password !== authForm.confirm) { setAuthError("Passwords don't match."); return; }
+    if (authForm.username.length < 3) { setAuthError("Username must be at least 3 characters."); return; }
+    if (allUsers.find(u => u.username === authForm.username)) { setAuthError("Username already taken."); return; }
+    const newUser = { id: uid(), username: authForm.username, password: authForm.password, role: "user", avatar: authForm.username[0].toUpperCase(), joined: now() };
+    setUsers(prev => [...prev, newUser]);
+    setCurrentUser(newUser);
+    setAuthForm({ username: "", password: "", confirm: "" });
+    setAuthError("");
+    setPage("home");
+    showToast(`Account created! Welcome, ${newUser.username}!`);
+  };
+
+  const logout = () => { setCurrentUser(null); setPage("home"); showToast("Logged out."); };
+
+  // ─── REVIEWS ────────────────────────────────────────────────────────────────
+  const submitReview = () => {
+    if (!writeForm.title || !writeForm.rating || !writeForm.body) { showToast("Fill all required fields.", "error"); return; }
+    const r = parseFloat(writeForm.rating);
+    if (isNaN(r) || r < 0 || r > 10) { showToast("Rating must be 0–10.", "error"); return; }
+    const isAdmin = currentUser?.role === "admin";
+    const rev = {
+      id: uid(), category: writeForm.category, title: writeForm.title, rating: r,
+      image: writeForm.image || (writeForm.category === "movie"
+        ? "https://images.unsplash.com/photo-1524985069026-dd778a71c7b4?w=400&q=80"
+        : "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=400&q=80"),
+      author: currentUser.username, authorId: currentUser.id, date: now(),
+      body: writeForm.body, tags: writeForm.tags.split(",").map(t => t.trim()).filter(Boolean),
+      views: 0, approved: isAdmin, comments: [],
+    };
+    setReviews(prev => [rev, ...prev]);
+    setWriteForm({ title: "", category: "movie", rating: "", body: "", tags: "", image: "" });
+    setPage("home");
+    showToast(isAdmin ? "Review published!" : "Review submitted for approval!");
+  };
+
+  const approveReview = (id) => setReviews(prev => prev.map(r => r.id === id ? { ...r, approved: true } : r));
+  const deleteReview = (id) => { setReviews(prev => prev.filter(r => r.id !== id)); showToast("Review deleted."); };
+  const deleteUser = (id) => { setUsers(prev => prev.filter(u => u.id !== id)); showToast("User removed."); };
+
+  const openReview = (rev) => {
+    setSelectedReview(rev.id);
+    setReviews(prev => prev.map(r => r.id === rev.id ? { ...r, views: r.views + 1 } : r));
+    setPage("review");
+  };
+
+  // ─── COMMENTS ───────────────────────────────────────────────────────────────
+  const postComment = (reviewId) => {
+    if (!pendingComment.trim()) return;
+    const comment = {
+      id: uid(), userId: currentUser.id, username: currentUser.username,
+      text: pendingComment, date: now(),
+      reactions: { "👍": [], "❤️": [], "😮": [], "🔥": [] }
+    };
+    setReviews(prev => prev.map(r => r.id === reviewId ? { ...r, comments: [...r.comments, comment] } : r));
+    setPendingComment("");
+  };
+
+  const reactToComment = (reviewId, commentId, emoji) => {
+    if (!currentUser) { showToast("Login to react!", "error"); return; }
+    setReviews(prev => prev.map(r => {
+      if (r.id !== reviewId) return r;
+      return {
+        ...r, comments: r.comments.map(c => {
+          if (c.id !== commentId) return c;
+          const arr = c.reactions[emoji] || [];
+          const hasReacted = arr.includes(currentUser.id);
+          return { ...c, reactions: { ...c.reactions, [emoji]: hasReacted ? arr.filter(id => id !== currentUser.id) : [...arr, currentUser.id] } };
+        })
+      };
+    }));
+  };
+
+  const deleteComment = (reviewId, commentId) => {
+    setReviews(prev => prev.map(r => r.id === reviewId ? { ...r, comments: r.comments.filter(c => c.id !== commentId) } : r));
+  };
+
+  // ─── FILTERED REVIEWS ───────────────────────────────────────────────────────
+  const visibleReviews = reviews.filter(r => {
+    if (!r.approved && currentUser?.role !== "admin") return false;
+    if (filter !== "all" && r.category !== filter) return false;
+    if (searchQ && !r.title.toLowerCase().includes(searchQ.toLowerCase()) && !r.tags.join(" ").toLowerCase().includes(searchQ.toLowerCase())) return false;
+    return true;
+  });
+
+  const currentReview = reviews.find(r => r.id === selectedReview);
+
+  // ─── RENDER ─────────────────────────────────────────────────────────────────
+  return (
+    <div style={{ fontFamily: "'Georgia', serif", background: "#0a0a0f", minHeight: "100vh", color: "#e8e0d0" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #0a0a0f; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #111; }
+        ::-webkit-scrollbar-thumb { background: #c9a84c; border-radius: 3px; }
+        .btn { cursor: pointer; border: none; border-radius: 4px; font-family: 'DM Sans', sans-serif; transition: all 0.2s; }
+        .btn-gold { background: linear-gradient(135deg, #c9a84c, #e8c96e); color: #0a0a0f; padding: 10px 22px; font-weight: 600; font-size: 14px; }
+        .btn-gold:hover { transform: translateY(-1px); box-shadow: 0 4px 20px rgba(201,168,76,0.4); }
+        .btn-ghost { background: transparent; color: #c9a84c; border: 1px solid rgba(201,168,76,0.4); padding: 8px 18px; font-size: 13px; }
+        .btn-ghost:hover { border-color: #c9a84c; background: rgba(201,168,76,0.08); }
+        .btn-danger { background: #7f1d1d; color: #fca5a5; padding: 6px 14px; font-size: 12px; }
+        .btn-danger:hover { background: #991b1b; }
+        .btn-sm { padding: 6px 14px; font-size: 12px; }
+        .card { background: #13131a; border: 1px solid rgba(201,168,76,0.12); border-radius: 8px; overflow: hidden; transition: all 0.3s; }
+        .card:hover { border-color: rgba(201,168,76,0.3); transform: translateY(-2px); box-shadow: 0 8px 40px rgba(0,0,0,0.5); }
+        input, textarea, select { background: #1a1a24; border: 1px solid rgba(201,168,76,0.2); color: #e8e0d0; padding: 10px 14px; border-radius: 5px; font-family: 'DM Sans', sans-serif; font-size: 14px; width: 100%; outline: none; transition: border 0.2s; }
+        input:focus, textarea:focus, select:focus { border-color: #c9a84c; }
+        input::placeholder, textarea::placeholder { color: #555; }
+        select option { background: #1a1a24; }
+        .tag { background: rgba(201,168,76,0.15); color: #c9a84c; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-family: 'DM Sans', sans-serif; border: 1px solid rgba(201,168,76,0.2); }
+        .star-rating { color: #c9a84c; font-size: 22px; font-weight: 700; font-family: 'DM Sans', sans-serif; }
+        .nav-link { cursor: pointer; color: #9a8f7a; font-family: 'DM Sans', sans-serif; font-size: 14px; transition: color 0.2s; padding: 4px 0; border-bottom: 2px solid transparent; }
+        .nav-link:hover, .nav-link.active { color: #c9a84c; border-bottom-color: #c9a84c; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-family: 'DM Sans', sans-serif; }
+        .badge-pending { background: rgba(245,158,11,0.2); color: #f59e0b; border: 1px solid rgba(245,158,11,0.3); }
+        .badge-approved { background: rgba(34,197,94,0.2); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
+        .react-btn { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: #9a8f7a; padding: 4px 10px; border-radius: 20px; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; transition: all 0.15s; font-family: 'DM Sans', sans-serif; }
+        .react-btn:hover { background: rgba(201,168,76,0.1); border-color: rgba(201,168,76,0.3); color: #c9a84c; }
+        .react-btn.active { background: rgba(201,168,76,0.15); border-color: rgba(201,168,76,0.4); color: #c9a84c; }
+        .divider { border: none; border-top: 1px solid rgba(201,168,76,0.1); margin: 24px 0; }
+        .admin-tab { cursor: pointer; padding: 10px 20px; font-family: 'DM Sans', sans-serif; font-size: 14px; border-bottom: 2px solid transparent; color: #9a8f7a; transition: all 0.2s; }
+        .admin-tab.active { color: #c9a84c; border-bottom-color: #c9a84c; }
+        .section-title { font-family: 'Playfair Display', serif; font-size: 14px; text-transform: uppercase; letter-spacing: 3px; color: #c9a84c; margin-bottom: 16px; }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes toastIn { from { opacity: 0; transform: translateX(100px); } to { opacity: 1; transform: translateX(0); } }
+        .animate-in { animation: slideIn 0.4s ease forwards; }
+        .toast { position: fixed; top: 20px; right: 20px; z-index: 9999; padding: 12px 20px; border-radius: 6px; font-family: 'DM Sans', sans-serif; font-size: 14px; animation: toastIn 0.3s ease; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .modal { background: #13131a; border: 1px solid rgba(201,168,76,0.2); border-radius: 10px; max-width: 480px; width: 100%; padding: 32px; animation: slideIn 0.3s ease; }
+      `}</style>
+
+      {/* TOAST */}
+      {toast && (
+        <div className="toast" style={{ background: toast.type === "error" ? "#7f1d1d" : "#14532d", color: toast.type === "error" ? "#fca5a5" : "#86efac", border: `1px solid ${toast.type === "error" ? "#991b1b" : "#166534"}` }}>
+          {toast.type === "error" ? "✗ " : "✓ "}{toast.msg}
+        </div>
+      )}
+
+      {/* NAVBAR */}
+      <nav style={{ background: "#0d0d15", borderBottom: "1px solid rgba(201,168,76,0.15)", position: "sticky", top: 0, zIndex: 50 }}>
+        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "0 24px", display: "flex", alignItems: "center", height: 64, gap: 32 }}>
+          <div onClick={() => setPage("home")} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 34, height: 34, background: "linear-gradient(135deg, #c9a84c, #e8c96e)", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>★</div>
+            <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: "#e8e0d0", letterSpacing: 0.5 }}>CritiqHub</span>
+          </div>
+          <div style={{ flex: 1 }} />
+          <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
+            <span className={`nav-link ${page === "home" ? "active" : ""}`} onClick={() => setPage("home")}>Reviews</span>
+            {currentUser && <span className={`nav-link ${page === "write" ? "active" : ""}`} onClick={() => setPage("write")}>Write Review</span>}
+            {currentUser?.role === "admin" && <span className={`nav-link ${page === "admin" ? "active" : ""}`} onClick={() => setPage("admin")}>Admin</span>}
+            {currentUser ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div onClick={() => setPage("profile")} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ width: 34, height: 34, background: "linear-gradient(135deg, #c9a84c44, #c9a84c88)", border: "1.5px solid #c9a84c", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: "#c9a84c", fontFamily: "'DM Sans', sans-serif" }}>{currentUser.avatar}</div>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14, color: "#c9a84c" }}>{currentUser.username}</span>
+                </div>
+                <button className="btn btn-ghost btn-sm" onClick={logout}>Logout</button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 10 }}>
+                <button className="btn btn-ghost btn-sm" onClick={() => { setPage("login"); setAuthError(""); }}>Login</button>
+                <button className="btn btn-gold btn-sm" onClick={() => { setPage("register"); setAuthError(""); }}>Sign Up</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </nav>
+
+      {/* ── HOME PAGE ── */}
+      {page === "home" && (
+        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "40px 24px" }} className="animate-in">
+          {/* Hero */}
+          <div style={{ textAlign: "center", marginBottom: 48 }}>
+            <p className="section-title">The Critics' Corner</p>
+            <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(2rem,5vw,3.5rem)", fontWeight: 900, lineHeight: 1.1, marginBottom: 16, background: "linear-gradient(135deg, #e8e0d0 0%, #c9a84c 60%, #e8c96e 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+              Movies & Gadgets,<br />Reviewed Honestly.
+            </h1>
+            <p style={{ fontFamily: "'DM Sans', sans-serif", color: "#9a8f7a", fontSize: 16, maxWidth: 500, margin: "0 auto 28px" }}>Discover expert reviews on the latest films and electronics. Real opinions, no sponsored bias.</p>
+            {!currentUser && (
+              <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+                <button className="btn btn-gold" onClick={() => setPage("register")}>Join the Community</button>
+                <button className="btn btn-ghost" onClick={() => setPage("login")}>Sign In</button>
+              </div>
+            )}
+          </div>
+
+          {/* Stats bar */}
+          <div style={{ display: "flex", gap: 1, background: "rgba(201,168,76,0.1)", borderRadius: 8, padding: 1, marginBottom: 36, overflow: "hidden" }}>
+            {[
+              { label: "Total Reviews", value: reviews.filter(r => r.approved).length },
+              { label: "Movies", value: reviews.filter(r => r.category === "movie" && r.approved).length },
+              { label: "Gadgets", value: reviews.filter(r => r.category === "gadget" && r.approved).length },
+              { label: "Members", value: allUsers.length },
+            ].map((s, i) => (
+              <div key={i} style={{ flex: 1, background: "#13131a", padding: "18px 20px", textAlign: "center" }}>
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 28, fontWeight: 700, color: "#c9a84c" }}>{s.value}</div>
+                <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", marginTop: 4 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Filters & Search */}
+          <div style={{ display: "flex", gap: 12, marginBottom: 28, flexWrap: "wrap", alignItems: "center" }}>
+            <input value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="🔍  Search reviews…" style={{ maxWidth: 280, flex: 1 }} />
+            <div style={{ display: "flex", gap: 8 }}>
+              {["all", "movie", "gadget"].map(f => (
+                <button key={f} className={`btn ${filter === f ? "btn-gold" : "btn-ghost"} btn-sm`} onClick={() => setFilter(f)} style={{ textTransform: "capitalize" }}>{f === "all" ? "All" : f === "movie" ? "🎬 Movies" : "📱 Gadgets"}</button>
+              ))}
+            </div>
+          </div>
+
+          {/* Review Grid */}
+          {visibleReviews.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "60px 0", color: "#555" }}>
+              <div style={{ fontSize: 48, marginBottom: 12 }}>🔍</div>
+              <p style={{ fontFamily: "'DM Sans', sans-serif" }}>No reviews found.</p>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 24 }}>
+              {visibleReviews.map(rev => (
+                <div key={rev.id} className="card" onClick={() => openReview(rev)} style={{ cursor: "pointer" }}>
+                  <div style={{ position: "relative", height: 180, overflow: "hidden" }}>
+                    <img src={rev.image} alt={rev.title} style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform 0.4s" }} onMouseOver={e => e.target.style.transform = "scale(1.05)"} onMouseOut={e => e.target.style.transform = "scale(1)"} />
+                    <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, #13131a 0%, transparent 60%)" }} />
+                    <div style={{ position: "absolute", top: 10, left: 10 }}>
+                      <span className="badge" style={{ background: rev.category === "movie" ? "rgba(139,92,246,0.8)" : "rgba(20,184,166,0.8)", color: "#fff", fontSize: 10 }}>
+                        {rev.category === "movie" ? "🎬 MOVIE" : "📱 GADGET"}
+                      </span>
+                    </div>
+                    {!rev.approved && <div style={{ position: "absolute", top: 10, right: 10 }}><span className="badge badge-pending">PENDING</span></div>}
+                    <div style={{ position: "absolute", bottom: 10, right: 10, background: "rgba(0,0,0,0.8)", borderRadius: 6, padding: "4px 10px", display: "flex", alignItems: "center", gap: 4 }}>
+                      <span style={{ color: "#c9a84c", fontSize: 14 }}>★</span>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 700, fontSize: 14, color: AVG_COLOR(rev.rating) }}>{rev.rating.toFixed(1)}</span>
+                    </div>
+                  </div>
+                  <div style={{ padding: "16px 18px" }}>
+                    <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, marginBottom: 8, lineHeight: 1.3 }}>{rev.title}</h3>
+                    <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9a8f7a", lineHeight: 1.6, marginBottom: 12, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{rev.body}</p>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                      {rev.tags.slice(0, 3).map(t => <span key={t} className="tag">{t}</span>)}
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>by {rev.author} · {rev.date}</span>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>👁 {rev.views} · 💬 {rev.comments.length}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── REVIEW DETAIL PAGE ── */}
+      {page === "review" && currentReview && (
+        <div style={{ maxWidth: 860, margin: "0 auto", padding: "40px 24px" }} className="animate-in">
+          <button className="btn btn-ghost btn-sm" onClick={() => setPage("home")} style={{ marginBottom: 24 }}>← Back</button>
+          <div className="card" style={{ overflow: "visible" }}>
+            <div style={{ position: "relative", height: 320, overflow: "hidden", borderRadius: "8px 8px 0 0" }}>
+              <img src={currentReview.image} alt={currentReview.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, #13131a 20%, transparent 70%)" }} />
+              <div style={{ position: "absolute", bottom: 24, left: 28, right: 28 }}>
+                <span className="badge" style={{ background: currentReview.category === "movie" ? "rgba(139,92,246,0.9)" : "rgba(20,184,166,0.9)", color: "#fff", marginBottom: 8, display: "inline-block" }}>
+                  {currentReview.category === "movie" ? "🎬 MOVIE" : "📱 GADGET"}
+                </span>
+                <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.6rem,4vw,2.4rem)", fontWeight: 900, lineHeight: 1.15 }}>{currentReview.title}</h1>
+              </div>
+            </div>
+            <div style={{ padding: "28px 32px" }}>
+              {/* Meta */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 24 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                    <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 48, fontWeight: 900, color: AVG_COLOR(currentReview.rating), lineHeight: 1 }}>{currentReview.rating.toFixed(1)}</span>
+                    <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 18, color: "#555" }}>/10</span>
+                  </div>
+                  <div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600, color: "#e8e0d0" }}>{currentReview.author}</div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>{currentReview.date} · 👁 {currentReview.views} views</div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {currentReview.tags.map(t => <span key={t} className="tag">{t}</span>)}
+                </div>
+              </div>
+              <hr className="divider" />
+              <p style={{ fontFamily: "'Georgia', serif", fontSize: 16, lineHeight: 1.85, color: "#c8bfb0", marginBottom: 32 }}>{currentReview.body}</p>
+
+              {/* Admin controls */}
+              {currentUser?.role === "admin" && (
+                <div style={{ background: "rgba(201,168,76,0.05)", border: "1px solid rgba(201,168,76,0.15)", borderRadius: 6, padding: "14px 18px", marginBottom: 28, display: "flex", gap: 10, alignItems: "center" }}>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#c9a84c", marginRight: "auto" }}>⚙ Admin Controls</span>
+                  {!currentReview.approved && <button className="btn btn-gold btn-sm" onClick={() => { approveReview(currentReview.id); setReviews(prev => [...prev]); showToast("Review approved!"); }}>Approve</button>}
+                  <button className="btn btn-danger" onClick={() => { deleteReview(currentReview.id); setPage("home"); }}>Delete Review</button>
+                </div>
+              )}
+
+              <hr className="divider" />
+              {/* Comments */}
+              <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, marginBottom: 20 }}>Comments ({currentReview.comments.length})</h3>
+
+              {currentReview.comments.length === 0 && (
+                <p style={{ fontFamily: "'DM Sans', sans-serif", color: "#555", marginBottom: 24, fontStyle: "italic" }}>No comments yet. Be the first!</p>
+              )}
+
+              {currentReview.comments.map(c => (
+                <div key={c.id} style={{ marginBottom: 20, background: "#0f0f17", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 7, padding: "16px 18px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, alignItems: "flex-start" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ width: 32, height: 32, background: "linear-gradient(135deg, #c9a84c33, #c9a84c66)", border: "1px solid #c9a84c55", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "#c9a84c", fontFamily: "'DM Sans', sans-serif" }}>
+                        {c.username[0].toUpperCase()}
+                      </div>
+                      <div>
+                        <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, fontWeight: 600, color: "#e8e0d0" }}>{c.username}</span>
+                        <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: "#555", marginLeft: 8 }}>{c.date}</span>
+                      </div>
+                    </div>
+                    {(currentUser?.id === c.userId || currentUser?.role === "admin") && (
+                      <button className="btn btn-danger" style={{ fontSize: 11, padding: "3px 10px" }} onClick={() => deleteComment(currentReview.id, c.id)}>Delete</button>
+                    )}
+                  </div>
+                  <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14, color: "#c8bfb0", lineHeight: 1.65, marginBottom: 12 }}>{c.text}</p>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {REACTIONS.map(emoji => {
+                      const count = (c.reactions[emoji] || []).length;
+                      const reacted = currentUser && (c.reactions[emoji] || []).includes(currentUser.id);
+                      return (
+                        <button key={emoji} className={`react-btn ${reacted ? "active" : ""}`} onClick={() => reactToComment(currentReview.id, c.id, emoji)}>
+                          {emoji} {count > 0 && <span style={{ fontSize: 12 }}>{count}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {/* Comment input */}
+              {currentUser ? (
+                <div style={{ marginTop: 20 }}>
+                  <textarea value={pendingComment} onChange={e => setPendingComment(e.target.value)} placeholder="Share your thoughts…" rows={3} style={{ marginBottom: 10, resize: "vertical" }} />
+                  <button className="btn btn-gold btn-sm" onClick={() => postComment(currentReview.id)}>Post Comment</button>
+                </div>
+              ) : (
+                <div style={{ marginTop: 20, background: "rgba(201,168,76,0.05)", border: "1px solid rgba(201,168,76,0.15)", borderRadius: 6, padding: 16, textAlign: "center" }}>
+                  <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14, color: "#9a8f7a", marginBottom: 12 }}>Login to comment and react</p>
+                  <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+                    <button className="btn btn-gold btn-sm" onClick={() => setPage("login")}>Login</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setPage("register")}>Sign Up</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── WRITE REVIEW PAGE ── */}
+      {page === "write" && currentUser && (
+        <div style={{ maxWidth: 720, margin: "0 auto", padding: "40px 24px" }} className="animate-in">
+          <p className="section-title">New Review</p>
+          <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 28, fontWeight: 700, marginBottom: 28 }}>Write a Review</h2>
+          <div className="card" style={{ padding: 32 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+              <div>
+                <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Title *</label>
+                <input value={writeForm.title} onChange={e => setWriteForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Interstellar" />
+              </div>
+              <div>
+                <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Category *</label>
+                <select value={writeForm.category} onChange={e => setWriteForm(f => ({ ...f, category: e.target.value }))}>
+                  <option value="movie">🎬 Movie</option>
+                  <option value="gadget">📱 Gadget</option>
+                </select>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 16, marginBottom: 16 }}>
+              <div>
+                <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Rating (0–10) *</label>
+                <input value={writeForm.rating} onChange={e => setWriteForm(f => ({ ...f, rating: e.target.value }))} placeholder="e.g. 8.5" type="number" min="0" max="10" step="0.1" />
+              </div>
+              <div>
+                <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Tags (comma-separated)</label>
+                <input value={writeForm.tags} onChange={e => setWriteForm(f => ({ ...f, tags: e.target.value }))} placeholder="e.g. Sci-Fi, 2024, Must Watch" />
+              </div>
+            </div>
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Image URL (optional)</label>
+              <input value={writeForm.image} onChange={e => setWriteForm(f => ({ ...f, image: e.target.value }))} placeholder="https://…" />
+            </div>
+            <div style={{ marginBottom: 24 }}>
+              <label style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", display: "block", marginBottom: 6 }}>Review Body *</label>
+              <textarea value={writeForm.body} onChange={e => setWriteForm(f => ({ ...f, body: e.target.value }))} placeholder="Write your detailed review here…" rows={7} style={{ resize: "vertical" }} />
+            </div>
+            {currentUser.role !== "admin" && (
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#f59e0b", marginBottom: 16 }}>ℹ Your review will be visible after admin approval.</p>
+            )}
+            <div style={{ display: "flex", gap: 12 }}>
+              <button className="btn btn-gold" onClick={submitReview}>Submit Review</button>
+              <button className="btn btn-ghost" onClick={() => setPage("home")}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ADMIN PAGE ── */}
+      {page === "admin" && currentUser?.role === "admin" && (
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 24px" }} className="animate-in">
+          <p className="section-title">Admin Panel</p>
+          <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 28, fontWeight: 700, marginBottom: 28 }}>Dashboard</h2>
+
+          {/* Stats */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 32 }}>
+            {[
+              { label: "Total Reviews", value: reviews.length, icon: "📝", color: "#c9a84c" },
+              { label: "Pending Approval", value: reviews.filter(r => !r.approved).length, icon: "⏳", color: "#f59e0b" },
+              { label: "Total Users", value: allUsers.length, icon: "👥", color: "#22c55e" },
+              { label: "Total Comments", value: reviews.reduce((a, r) => a + r.comments.length, 0), icon: "💬", color: "#818cf8" },
+            ].map((s, i) => (
+              <div key={i} className="card" style={{ padding: "20px 22px" }}>
+                <div style={{ fontSize: 28, marginBottom: 8 }}>{s.icon}</div>
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 30, fontWeight: 700, color: s.color }}>{s.value}</div>
+                <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9a8f7a", marginTop: 4 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Tabs */}
+          <div style={{ display: "flex", borderBottom: "1px solid rgba(201,168,76,0.15)", marginBottom: 24 }}>
+            {["reviews", "users", "pending"].map(tab => (
+              <button key={tab} className={`admin-tab ${adminTab === tab ? "active" : ""}`} onClick={() => setAdminTab(tab)} style={{ background: "none", border: "none" }}>
+                {tab === "reviews" ? "📝 All Reviews" : tab === "users" ? "👥 Users" : `⏳ Pending (${reviews.filter(r => !r.approved).length})`}
+              </button>
+            ))}
+          </div>
+
+          {/* Reviews Tab */}
+          {adminTab === "reviews" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {reviews.map(rev => (
+                <div key={rev.id} className="card" style={{ padding: "14px 20px", display: "flex", alignItems: "center", gap: 16 }}>
+                  <img src={rev.image} alt="" style={{ width: 54, height: 54, objectFit: "cover", borderRadius: 5 }} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 600, fontSize: 15, color: "#e8e0d0" }}>{rev.title}</span>
+                      <span className={`badge ${rev.approved ? "badge-approved" : "badge-pending"}`}>{rev.approved ? "Approved" : "Pending"}</span>
+                      <span className="badge" style={{ background: rev.category === "movie" ? "rgba(139,92,246,0.2)" : "rgba(20,184,166,0.2)", color: rev.category === "movie" ? "#a78bfa" : "#2dd4bf" }}>{rev.category}</span>
+                    </div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>by {rev.author} · ★ {rev.rating} · 💬 {rev.comments.length} · 👁 {rev.views}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {!rev.approved && <button className="btn btn-gold btn-sm" onClick={() => { approveReview(rev.id); showToast("Review approved!"); }}>Approve</button>}
+                    <button className="btn btn-ghost btn-sm" onClick={() => openReview(rev)}>View</button>
+                    <button className="btn btn-danger" onClick={() => deleteReview(rev.id)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Users Tab */}
+          {adminTab === "users" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {allUsers.map(u => (
+                <div key={u.id} className="card" style={{ padding: "14px 20px", display: "flex", alignItems: "center", gap: 16 }}>
+                  <div style={{ width: 40, height: 40, background: "linear-gradient(135deg, #c9a84c33, #c9a84c66)", border: "1.5px solid #c9a84c55", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 700, color: "#c9a84c", fontFamily: "'DM Sans', sans-serif" }}>{u.avatar}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 600, fontSize: 15, color: "#e8e0d0", marginBottom: 2 }}>
+                      {u.username} {u.role === "admin" && <span className="badge" style={{ background: "rgba(201,168,76,0.2)", color: "#c9a84c", marginLeft: 6 }}>ADMIN</span>}
+                    </div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>Joined {u.joined} · {reviews.filter(r => r.authorId === u.id).length} reviews</div>
+                  </div>
+                  {u.role !== "admin" && (
+                    <button className="btn btn-danger" onClick={() => deleteUser(u.id)}>Remove</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pending Tab */}
+          {adminTab === "pending" && (
+            <div>
+              {reviews.filter(r => !r.approved).length === 0 ? (
+                <div style={{ textAlign: "center", padding: "48px 0", color: "#555" }}>
+                  <div style={{ fontSize: 48, marginBottom: 12 }}>✅</div>
+                  <p style={{ fontFamily: "'DM Sans', sans-serif" }}>No pending reviews!</p>
+                </div>
+              ) : reviews.filter(r => !r.approved).map(rev => (
+                <div key={rev.id} className="card" style={{ padding: "20px 24px", marginBottom: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+                    <div>
+                      <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, marginBottom: 4 }}>{rev.title}</h3>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>by {rev.author} · {rev.date} · ★ {rev.rating}</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button className="btn btn-gold btn-sm" onClick={() => { approveReview(rev.id); showToast("Review approved!"); }}>✓ Approve</button>
+                      <button className="btn btn-danger" onClick={() => deleteReview(rev.id)}>✗ Reject</button>
+                    </div>
+                  </div>
+                  <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9a8f7a", lineHeight: 1.6 }}>{rev.body.slice(0, 220)}…</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── PROFILE PAGE ── */}
+      {page === "profile" && currentUser && (
+        <div style={{ maxWidth: 720, margin: "0 auto", padding: "40px 24px" }} className="animate-in">
+          <p className="section-title">Your Profile</p>
+          <div className="card" style={{ padding: 32, marginBottom: 24, display: "flex", alignItems: "center", gap: 24 }}>
+            <div style={{ width: 72, height: 72, background: "linear-gradient(135deg, #c9a84c44, #c9a84c88)", border: "2px solid #c9a84c", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, fontWeight: 700, color: "#c9a84c", fontFamily: "'Playfair Display', serif" }}>{currentUser.avatar}</div>
+            <div>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 24, fontWeight: 700, marginBottom: 4 }}>{currentUser.username}</h2>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9a8f7a" }}>Joined {currentUser.joined} · {currentUser.role === "admin" ? "✦ Administrator" : "Member"}</p>
+              <div style={{ display: "flex", gap: 16, marginTop: 12 }}>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 22, fontWeight: 700, color: "#c9a84c" }}>{reviews.filter(r => r.authorId === currentUser.id).length}</div>
+                  <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: "#555" }}>Reviews</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 22, fontWeight: 700, color: "#c9a84c" }}>{reviews.reduce((a, r) => a + r.comments.filter(c => c.userId === currentUser.id).length, 0)}</div>
+                  <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: "#555" }}>Comments</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, marginBottom: 16 }}>Your Reviews</h3>
+          {reviews.filter(r => r.authorId === currentUser.id).length === 0 ? (
+            <div style={{ textAlign: "center", padding: "40px 0", color: "#555" }}>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", marginBottom: 12 }}>You haven't written any reviews yet.</p>
+              <button className="btn btn-gold" onClick={() => setPage("write")}>Write Your First Review</button>
+            </div>
+          ) : reviews.filter(r => r.authorId === currentUser.id).map(rev => (
+            <div key={rev.id} className="card" style={{ padding: "14px 20px", marginBottom: 10, display: "flex", alignItems: "center", gap: 14, cursor: "pointer" }} onClick={() => openReview(rev)}>
+              <img src={rev.image} alt="" style={{ width: 50, height: 50, objectFit: "cover", borderRadius: 5 }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 600, color: "#e8e0d0", marginBottom: 2 }}>{rev.title}</div>
+                <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#555" }}>★ {rev.rating} · {rev.date}</div>
+              </div>
+              <span className={`badge ${rev.approved ? "badge-approved" : "badge-pending"}`}>{rev.approved ? "Live" : "Pending"}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── AUTH MODALS ── */}
+      {(page === "login" || page === "register") && (
+        <div className="overlay" onClick={e => { if (e.target === e.currentTarget) setPage("home"); }}>
+          <div className="modal">
+            <div style={{ display: "flex", gap: 8, marginBottom: 28 }}>
+              <button className={`btn ${page === "login" ? "btn-gold" : "btn-ghost"} btn-sm`} onClick={() => { setPage("login"); setAuthError(""); }}>Login</button>
+              <button className={`btn ${page === "register" ? "btn-gold" : "btn-ghost"} btn-sm`} onClick={() => { setPage("register"); setAuthError(""); }}>Sign Up</button>
+            </div>
+            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 24, fontWeight: 700, marginBottom: 4 }}>
+              {page === "login" ? "Welcome Back" : "Create Account"}
+            </h2>
+            <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#555", marginBottom: 24 }}>
+              {page === "login" ? "Sign in to comment and write reviews." : "Join CritiqHub and share your opinions."}
+            </p>
+            {page === "login" && (
+              <div style={{ background: "rgba(201,168,76,0.05)", border: "1px solid rgba(201,168,76,0.15)", borderRadius: 5, padding: "8px 12px", marginBottom: 16 }}>
+                <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: "#c9a84c" }}>Admin: <b>admin</b> / <b>admin123</b></p>
+              </div>
+            )}
+            <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 16 }}>
+              <input value={authForm.username} onChange={e => setAuthForm(f => ({ ...f, username: e.target.value }))} placeholder="Username" />
+              <input value={authForm.password} onChange={e => setAuthForm(f => ({ ...f, password: e.target.value }))} placeholder="Password" type="password" onKeyDown={e => e.key === "Enter" && (page === "login" ? login() : register())} />
+              {page === "register" && <input value={authForm.confirm} onChange={e => setAuthForm(f => ({ ...f, confirm: e.target.value }))} placeholder="Confirm Password" type="password" />}
+            </div>
+            {authError && <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#f87171", marginBottom: 14 }}>⚠ {authError}</p>}
+            <button className="btn btn-gold" style={{ width: "100%" }} onClick={page === "login" ? login : register}>
+              {page === "login" ? "Sign In" : "Create Account"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
